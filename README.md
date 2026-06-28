@@ -7,9 +7,14 @@ of truth; `docs/api-contract.md` is the FE↔BE contract).
 
 ## Status
 
-**Day 1 — data layer.** Implemented: the shared `DeviceTemplate` Zod schema (`src/shared`), the
-database schema + migrations + seed (`src/db`), and local infra (`infra/`). The `api`, `ingest`,
-`simulator`, and `templates` modules are skeleton stubs for later milestones.
+- **Day 1 — data layer.** Shared `DeviceTemplate` Zod schema (`src/shared`), database schema +
+  migrations + seed (`src/db`), local infra (`infra/`).
+- **Day 2 — template engine.** Framework-free `validateTelemetry` / `resolveWidgets` /
+  `evaluateAlerts` over a parsed template (`src/templates`).
+- **Day 3 — telemetry pipeline.** MQTT `ingest` consumer and a fake-device `simulator`
+  (`src/ingest`, `src/simulator`) — see below.
+
+The `api` module is still a skeleton stub for a later milestone.
 
 ## Prerequisites
 
@@ -38,7 +43,23 @@ during development.
 | `npm run build` | Compile to `dist/` |
 | `npm run db:migrate` / `db:seed` / `db:reset` | Database lifecycle |
 | `npm run infra:up` / `infra:down` | Start/stop local Docker infra |
-| `npm run dev:api` / `dev:ingest` / `dev:sim` | Entrypoints (stubs until Day 2) |
+| `npm run dev:ingest` | MQTT consumer: validate → store telemetry → fire alerts |
+| `npm run dev:sim` | Fake fleet that publishes telemetry for the seeded vehicles |
+| `npm run dev:api` | REST/WebSocket gateway (still a stub) |
+
+## Telemetry pipeline (Day 3)
+
+Devices publish to MQTT on `telemetry/{tenantSlug}/{deviceExternalId}` (topic convention in
+`src/shared/topics.ts`) with a JSON body `{ "time?": ISO, "metrics": { ... } }`. The `ingest`
+consumer resolves the device + its template from the topic (cached), runs `validateTelemetry`,
+writes one `telemetry` row per metric, marks the device online, then persists any `evaluateAlerts`
+breaches. Unknown devices and malformed/invalid payloads are dropped, never crashing the stream.
+
+```bash
+npm run infra:up && npm run db:migrate && npm run db:seed
+npm run dev:ingest   # terminal 1 — consume + persist
+npm run dev:sim      # terminal 2 — publish fake fleet telemetry (SIM_INTERVAL_MS=3000)
+```
 
 ## Data model
 
