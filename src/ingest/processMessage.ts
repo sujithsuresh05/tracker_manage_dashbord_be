@@ -1,10 +1,12 @@
-import { eq } from 'drizzle-orm';
-import { db } from '../db/client.js';
-import { alerts, devices, telemetry } from '../db/schema.js';
 import { parseTelemetryTopic } from '../shared/index.js';
-import { evaluateAlerts, validateTelemetry, type TelemetryPayload } from '../templates/index.js';
-import { resolveDevice } from './resolveDevice.js';
-import { readingToRows } from './telemetryRows.js';
+import {
+  evaluateAlerts,
+  validateTelemetry,
+  type AlertEvent,
+  type TelemetryPayload,
+} from '../templates/index.js';
+import type { ResolvedDevice } from './resolveDevice.js';
+import { readingToRows, type TelemetryRow } from './telemetryRows.js';
 
 /** Outcome of handling one MQTT message — returned so callers (and tests) can log/assert. */
 export type ProcessResult =
@@ -12,15 +14,38 @@ export type ProcessResult =
   | { status: 'rejected'; reason: string; errors?: string[] }
   | { status: 'stored'; deviceId: string; metrics: number; alerts: number };
 
+/** What `persist` writes for one validated reading. */
+export interface PersistArgs {
+  tenantId: string;
+  deviceId: string;
+  rows: TelemetryRow[];
+  alerts: AlertEvent[];
+  receivedAt: Date;
+}
+
+/**
+ * Side-effecting dependencies, injected rather than imported, so the pipeline can be
+ * unit-tested with fakes (no broker, no DB). `deps.ts` provides the production
+ * implementation backed by Drizzle; tests pass in-memory doubles.
+ */
+export interface IngestDeps {
+  resolveDevice(tenantSlug: string, externalId: string): Promise<ResolvedDevice | null>;
+  persist(args: PersistArgs): Promise<void>;
+}
+
 /**
  * Handle a single inbound telemetry message end to end:
  *   topic -> identity -> device + template -> validate -> persist -> evaluate + persist alerts.
  *
  * Never throws on bad input: malformed topics/JSON and unknown devices return an `ignored`
  * or `rejected` result so one bad message can't take the consumer down. Genuine errors
- * (e.g. the DB being unreachable) still propagate to the caller.
+ * (e.g. the DB being unreachable, surfaced from `deps.persist`) still propagate to the caller.
  */
-export async function processMessage(topic: string, raw: Buffer | string): Promise<ProcessResult> {
+export async function processMessage(
+  topic: string,
+  raw: Buffer | string,
+  deps: IngestDeps,
+): Promise<ProcessResult> {
   const parts = parseTelemetryTopic(topic);
   if (!parts) return { status: 'ignored', reason: `unrecognised topic "${topic}"` };
 
@@ -35,7 +60,7 @@ export async function processMessage(topic: string, raw: Buffer | string): Promi
     return { status: 'rejected', reason: 'payload is not valid JSON' };
   }
 
-  const resolved = await resolveDevice(parts.tenantSlug, parts.externalId);
+  const resolved = await deps.resolveDevice(parts.tenantSlug, parts.externalId);
   if (!resolved) {
     return {
       status: 'ignored',
@@ -53,29 +78,9 @@ export async function processMessage(topic: string, raw: Buffer | string): Promi
   const reading = validation.value;
   const receivedAt = new Date();
   const rows = readingToRows(template, tenantId, deviceId, reading, receivedAt);
-  const alertEvents = evaluateAlerts(template, reading);
+  const alerts = evaluateAlerts(template, reading);
 
-  await db.transaction(async (tx) => {
-    if (rows.length > 0) await tx.insert(telemetry).values(rows);
+  await deps.persist({ tenantId, deviceId, rows, alerts, receivedAt });
 
-    await tx
-      .update(devices)
-      .set({ status: 'online', lastSeen: receivedAt })
-      .where(eq(devices.id, deviceId));
-
-    if (alertEvents.length > 0) {
-      await tx.insert(alerts).values(
-        alertEvents.map((e) => ({
-          tenantId,
-          deviceId,
-          ruleKey: e.ruleKey,
-          severity: e.severity,
-          message: e.message,
-          value: e.value,
-        })),
-      );
-    }
-  });
-
-  return { status: 'stored', deviceId, metrics: rows.length, alerts: alertEvents.length };
+  return { status: 'stored', deviceId, metrics: rows.length, alerts: alerts.length };
 }

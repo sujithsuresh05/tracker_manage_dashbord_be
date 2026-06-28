@@ -6,6 +6,7 @@ import mqtt from 'mqtt';
 import { TELEMETRY_TOPIC_FILTER } from '../shared/index.js';
 import { sql } from '../db/client.js';
 import { processMessage } from './processMessage.js';
+import { productionDeps } from './deps.js';
 
 const MQTT_URL = process.env.MQTT_URL ?? 'mqtt://localhost:1883';
 
@@ -25,7 +26,7 @@ function main(): void {
 
   client.on('message', (topic, payload) => {
     // Each message is handled independently; a failure on one must not stall the stream.
-    processMessage(topic, payload)
+    processMessage(topic, payload, productionDeps)
       .then((result) => {
         switch (result.status) {
           case 'stored':
