@@ -1,0 +1,35 @@
+{
+  "key": "fleet-gps-tracker",
+  "category": "fleet",
+  "label": "GPS Fleet Tracker",
+  "version": 1,
+  "metrics": [
+    { "key": "lat", "type": "number", "unit": "deg" },
+    { "key": "lng", "type": "number", "unit": "deg" },
+    { "key": "speed", "type": "number", "unit": "km/h", "min": 0, "max": 160 },
+    { "key": "fuel", "type": "number", "unit": "%", "min": 0, "max": 100 }
+  ],
+  "widgets": [
+    { "type": "map", "uses": ["lat", "lng", "speed"], "label": "Live Location" },
+    { "type": "gauge", "uses": ["speed"], "max": 120, "label": "Speed" },
+    { "type": "lineChart", "uses": ["fuel"], "label": "Fuel Level" }
+  ],
+  "alertRules": [
+    {
+      "key": "overspeed",
+      "metric": "speed",
+      "op": ">",
+      "threshold": 80,
+      "severity": "high",
+      "message": "Vehicle exceeded 80 km/h"
+    },
+    {
+      "key": "low-fuel",
+      "metric": "fuel",
+      "op": "<",
+      "threshold": 15,
+      "severity": "medium",
+      "message": "Fuel level below 15%"
+    }
+  ]
+}
