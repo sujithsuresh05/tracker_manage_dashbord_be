@@ -1,0 +1,35 @@
+{
+  "key": "medical-bp-monitor",
+  "category": "medical",
+  "label": "Blood Pressure Monitor",
+  "version": 1,
+  "metrics": [
+    { "key": "systolic", "type": "number", "unit": "mmHg", "min": 50, "max": 250 },
+    { "key": "diastolic", "type": "number", "unit": "mmHg", "min": 30, "max": 150 },
+    { "key": "pulse", "type": "number", "unit": "bpm", "min": 30, "max": 220 }
+  ],
+  "widgets": [
+    { "type": "gauge", "uses": ["systolic"], "max": 200, "label": "Systolic" },
+    { "type": "gauge", "uses": ["diastolic"], "max": 130, "label": "Diastolic" },
+    { "type": "lineChart", "uses": ["systolic", "diastolic"], "label": "BP Trend" },
+    { "type": "table", "uses": ["systolic", "diastolic", "pulse"], "label": "Readings" }
+  ],
+  "alertRules": [
+    {
+      "key": "hypertension",
+      "metric": "systolic",
+      "op": ">",
+      "threshold": 140,
+      "severity": "high",
+      "message": "Systolic pressure above 140 mmHg"
+    },
+    {
+      "key": "tachycardia",
+      "metric": "pulse",
+      "op": ">",
+      "threshold": 120,
+      "severity": "medium",
+      "message": "Pulse above 120 bpm"
+    }
+  ]
+}
