@@ -5,6 +5,7 @@ import { sql as dsql } from 'drizzle-orm';
 import { sql, db } from './client.js';
 import { tenants, users, deviceTemplates, devices, telemetry } from './schema.js';
 import { parseDeviceTemplate, type DeviceTemplate } from '../shared/index.js';
+import { hashPassword } from '../api/auth/password.js';
 
 /**
  * Dev seed. DESTRUCTIVE: truncates all tables, then loads:
@@ -59,8 +60,8 @@ async function seed() {
     await tx.insert(users).values({
       tenantId: tenant!.id,
       email: 'owner@anil-logistics.test',
-      // No auth yet (Day 2). Placeholder, not a real credential.
-      passwordHash: 'dev-no-auth-yet',
+      // Dev credential so the Day 4 API has a real login. Password: "demo-password".
+      passwordHash: await hashPassword('demo-password'),
       role: 'owner',
     });
 

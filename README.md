@@ -13,8 +13,8 @@ of truth; `docs/api-contract.md` is the FE↔BE contract).
   `evaluateAlerts` over a parsed template (`src/templates`).
 - **Day 3 — telemetry pipeline.** MQTT `ingest` consumer and a fake-device `simulator`
   (`src/ingest`, `src/simulator`) — see below.
-
-The `api` module is still a skeleton stub for a later milestone.
+- **Day 4 — REST API + auth.** Fastify gateway (`src/api`) with JWT login, role-based access
+  control, and tenant-scoped read endpoints — see below. WebSocket live push is a later milestone.
 
 ## Prerequisites
 
@@ -45,7 +45,7 @@ during development.
 | `npm run infra:up` / `infra:down` | Start/stop local Docker infra |
 | `npm run dev:ingest` | MQTT consumer: validate → store telemetry → fire alerts |
 | `npm run dev:sim` | Fake fleet that publishes telemetry for the seeded vehicles |
-| `npm run dev:api` | REST/WebSocket gateway (still a stub) |
+| `npm run dev:api` | Fastify REST gateway (auth + tenant-scoped reads) on `API_PORT` |
 
 ## Telemetry pipeline (Day 3)
 
@@ -61,13 +61,45 @@ npm run dev:ingest   # terminal 1 — consume + persist
 npm run dev:sim      # terminal 2 — publish fake fleet telemetry (SIM_INTERVAL_MS=3000)
 ```
 
+## REST API (Day 4)
+
+A Fastify gateway (`src/api`) over the same data. Auth is JWT bearer: `POST /auth/login` with a
+seeded credential returns a token whose claims carry `tenantId` and `role`; every other route
+requires `Authorization: Bearer <token>` and scopes its queries to that tenant (isolation is
+enforced in the store, not left to handlers). Roles (`owner` > `admin` > `viewer`) are a
+privilege ordering — read routes require `viewer`, so writes can later raise the bar without
+new plumbing.
+
+```bash
+npm run dev:api   # needs JWT_SECRET in .env; reads from the seeded data
+# seeded dev login: owner@anil-logistics.test / demo-password
+curl -s localhost:4000/auth/login -H 'content-type: application/json' \
+  -d '{"email":"owner@anil-logistics.test","password":"demo-password"}'
+# then:
+curl -s localhost:4000/devices -H "authorization: Bearer <token>"
+```
+
+| Route | Purpose |
+|-------|---------|
+| `GET /health` | Liveness (no auth) |
+| `POST /auth/login` | Exchange email + password for a JWT |
+| `GET /me` | The authenticated principal |
+| `GET /devices` | Devices for the caller's tenant |
+| `GET /devices/:id` | Device + resolved widgets + latest value per metric |
+| `GET /templates` | Templates visible to the tenant (global + own) |
+| `GET /alerts?limit=` | Recent alerts for the tenant |
+
+The app is built dependency-injected (`buildApp({ store, jwtSecret })`), so routes are tested
+end to end with `app.inject()` against an in-memory store — no broker or database needed.
+
 ## Data model
 
 Postgres: `tenants`, `users`, `device_templates` (NULL `tenant_id` = global), `devices`, `alerts`.
 TimescaleDB: `telemetry` hypertable, partitioned on `time`, indexed on `(tenant_id, device_id, time)`.
 
 **Tenant isolation** is a cross-cutting invariant: every table carries `tenant_id`, and the api
-layer (Day 2) scopes every query to the authenticated tenant.
+layer scopes every query to the authenticated tenant (the `tenantId` comes from the JWT, never
+from client input).
 
 ## The DeviceTemplate
 

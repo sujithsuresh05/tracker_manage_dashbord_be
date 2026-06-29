@@ -20,13 +20,18 @@
     "dev:sim": "tsx watch src/simulator/index.ts"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
     "dotenv": "^16.4.7",
     "drizzle-orm": "^0.36.4",
+    "fastify": "^5.9.0",
+    "jsonwebtoken": "^9.0.3",
     "mqtt": "^5.15.1",
     "postgres": "^3.4.5",
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.10.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
