@@ -1,40 +1,59 @@
 /**
- * MQTT topic convention shared by ingest (subscriber) and the simulator / real
- * devices (publishers). Like the DeviceTemplate, the topic layout is a contract:
- * keeping it in one place stops the producer and consumer from drifting apart.
+ * MQTT topic conventions shared across the system (ingest, simulator, real devices, and the
+ * api live-push source). Like the DeviceTemplate, the topic layout is a contract kept in one
+ * place so producers and consumers can't drift apart.
  *
- *   telemetry/{tenantSlug}/{deviceExternalId}
+ *   telemetry/{tenantSlug}/{deviceExternalId}   device -> ingest
+ *   alerts/{tenantSlug}/{deviceExternalId}      ingest -> api (fan-out to WebSocket clients)
  *
- * The topic carries identity (which tenant, which device) so ingest can resolve the
- * device + its template without the payload having to repeat it. Tenant slugs and
- * external ids never contain '/', '+' or '#', so they map onto single topic levels.
+ * Each topic carries identity (which tenant, which device) so consumers can route without the
+ * payload repeating it. Tenant slugs and external ids never contain '/', '+' or '#', so they
+ * map onto single topic levels.
  */
 
-const ROOT = 'telemetry';
+const TELEMETRY_ROOT = 'telemetry';
+const ALERT_ROOT = 'alerts';
 
-/** Wildcard ingest subscribes to: every device of every tenant. */
-export const TELEMETRY_TOPIC_FILTER = `${ROOT}/+/+`;
-
-/** Identity decoded from a telemetry topic. */
-export interface TelemetryTopic {
+/** Identity decoded from a telemetry or alert topic. */
+export interface DeviceTopic {
   tenantSlug: string;
   externalId: string;
 }
 
+/** @deprecated alias kept for existing imports; use {@link DeviceTopic}. */
+export type TelemetryTopic = DeviceTopic;
+
+/** Wildcard filter matching every device of every tenant, per root. */
+export const TELEMETRY_TOPIC_FILTER = `${TELEMETRY_ROOT}/+/+`;
+export const ALERT_TOPIC_FILTER = `${ALERT_ROOT}/+/+`;
+
 /** Build the publish topic for one device's telemetry. */
 export function buildTelemetryTopic(tenantSlug: string, externalId: string): string {
-  return `${ROOT}/${tenantSlug}/${externalId}`;
+  return `${TELEMETRY_ROOT}/${tenantSlug}/${externalId}`;
+}
+
+/** Build the publish topic for one device's alert events. */
+export function buildAlertTopic(tenantSlug: string, externalId: string): string {
+  return `${ALERT_ROOT}/${tenantSlug}/${externalId}`;
 }
 
 /**
- * Parse a received topic back into its parts. Returns null for anything that is not a
- * well-formed telemetry topic, so ingest can ignore stray traffic without throwing.
+ * Parse a `{root}/{tenantSlug}/{externalId}` topic. Returns null for anything that doesn't
+ * match the given root, so consumers can ignore stray traffic without throwing.
  */
-export function parseTelemetryTopic(topic: string): TelemetryTopic | null {
+function parseDeviceTopic(topic: string, root: string): DeviceTopic | null {
   const parts = topic.split('/');
   if (parts.length !== 3) return null;
-  const [root, tenantSlug, externalId] = parts;
-  if (root !== ROOT) return null;
+  const [head, tenantSlug, externalId] = parts;
+  if (head !== root) return null;
   if (!tenantSlug || !externalId) return null;
   return { tenantSlug, externalId };
+}
+
+export function parseTelemetryTopic(topic: string): DeviceTopic | null {
+  return parseDeviceTopic(topic, TELEMETRY_ROOT);
+}
+
+export function parseAlertTopic(topic: string): DeviceTopic | null {
+  return parseDeviceTopic(topic, ALERT_ROOT);
 }
