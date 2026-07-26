@@ -1,8 +1,10 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import websocket from '@fastify/websocket';
 import { z } from 'zod';
 import { verifyPassword } from './auth/password.js';
 import { hasRole, type Role } from './auth/rbac.js';
 import { signToken, verifyToken, type AuthPrincipal } from './auth/token.js';
+import { LiveHub } from './live/liveHub.js';
 import type { ApiStore } from './store.js';
 
 // The verified principal is attached to the request by the `authenticate` hook and read by
@@ -16,6 +18,9 @@ declare module 'fastify' {
 export interface AppDeps {
   store: ApiStore;
   jwtSecret: string;
+  /** Live-push hub for the WebSocket channel. Shared with the MQTT source in production;
+   *  defaults to a fresh hub (fine for the REST-only tests that never touch `/ws`). */
+  hub?: LiveHub;
 }
 
 const loginBody = z.object({
@@ -29,6 +34,7 @@ const loginBody = z.object({
  */
 export function buildApp(deps: AppDeps): FastifyInstance {
   const { store, jwtSecret } = deps;
+  const hub = deps.hub ?? new LiveHub();
   const app = Fastify({ logger: false });
 
   /** preHandler: require a valid Bearer token; attach the principal or reply 401. */
@@ -106,6 +112,26 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const { limit } = req.query as { limit?: string };
     const parsedLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
     return { alerts: await store.listAlerts(tenantId, parsedLimit) };
+  });
+
+  // Live channel: GET /ws?token=<jwt>. Browsers can't set Authorization on a WebSocket, so
+  // the token rides in the query string; the connection is scoped to the token's tenant and
+  // receives that tenant's telemetry + alert events until it closes. The MQTT source feeds
+  // the same `hub` this route subscribes to.
+  app.register(websocket);
+  app.register(async (scope) => {
+    scope.get('/ws', { websocket: true }, (socket, req) => {
+      const { token } = req.query as { token?: string };
+      const principal = token ? verifyToken(token, jwtSecret) : null;
+      if (!principal) {
+        socket.close(1008, 'unauthorized');
+        return;
+      }
+      const unsubscribe = hub.add(principal.tenantId, { send: (d) => socket.send(d) });
+      socket.on('close', unsubscribe);
+      socket.on('error', unsubscribe);
+      socket.send(JSON.stringify({ type: 'connected', tenantId: principal.tenantId }));
+    });
   });
 
   return app;

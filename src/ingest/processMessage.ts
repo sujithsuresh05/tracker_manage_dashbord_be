@@ -12,7 +12,15 @@ import { readingToRows, type TelemetryRow } from './telemetryRows.js';
 export type ProcessResult =
   | { status: 'ignored'; reason: string }
   | { status: 'rejected'; reason: string; errors?: string[] }
-  | { status: 'stored'; deviceId: string; metrics: number; alerts: number };
+  | {
+      status: 'stored';
+      deviceId: string;
+      metrics: number;
+      // The alerts that fired, so the consumer can publish them for live fan-out
+      // (`alerts` is the count, `alertEvents` the payloads).
+      alerts: number;
+      alertEvents: AlertEvent[];
+    };
 
 /** What `persist` writes for one validated reading. */
 export interface PersistArgs {
@@ -82,5 +90,11 @@ export async function processMessage(
 
   await deps.persist({ tenantId, deviceId, rows, alerts, receivedAt });
 
-  return { status: 'stored', deviceId, metrics: rows.length, alerts: alerts.length };
+  return {
+    status: 'stored',
+    deviceId,
+    metrics: rows.length,
+    alerts: alerts.length,
+    alertEvents: alerts,
+  };
 }

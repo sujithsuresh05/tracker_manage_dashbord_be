@@ -5,9 +5,13 @@
 import 'dotenv/config';
 import { buildApp } from './app.js';
 import { dbStore } from './dbStore.js';
+import { LiveHub } from './live/liveHub.js';
+import { startLiveMqttSource } from './live/mqttSource.js';
+import { createTenantResolver } from './live/tenantResolver.js';
 import { sql } from '../db/client.js';
 
 const PORT = Number(process.env.API_PORT ?? 4000);
+const MQTT_URL = process.env.MQTT_URL ?? 'mqtt://localhost:1883';
 const JWT_SECRET = process.env.JWT_SECRET;
 
 async function main(): Promise<void> {
@@ -16,10 +20,17 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const app = buildApp({ store: dbStore, jwtSecret: JWT_SECRET });
+  // One hub shared by the WebSocket route (subscribers) and the MQTT source (publishers).
+  const hub = new LiveHub();
+  const app = buildApp({ store: dbStore, jwtSecret: JWT_SECRET, hub });
+  const liveSource = startLiveMqttSource(MQTT_URL, {
+    hub,
+    resolveTenantId: createTenantResolver(),
+  });
 
   const shutdown = async () => {
     console.log('api: shutting down');
+    await liveSource.close();
     await app.close();
     await sql.end();
     process.exit(0);

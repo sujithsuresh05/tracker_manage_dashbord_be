@@ -3,7 +3,7 @@
 // Pipeline lives in processMessage.ts; this file is just the MQTT wiring + lifecycle.
 import 'dotenv/config';
 import mqtt from 'mqtt';
-import { TELEMETRY_TOPIC_FILTER } from '../shared/index.js';
+import { buildAlertTopic, parseTelemetryTopic, TELEMETRY_TOPIC_FILTER } from '../shared/index.js';
 import { sql } from '../db/client.js';
 import { processMessage } from './processMessage.js';
 import { productionDeps } from './deps.js';
@@ -34,6 +34,17 @@ function main(): void {
               `ingest: stored ${result.metrics} metric(s) for ${result.deviceId}` +
                 (result.alerts > 0 ? ` (${result.alerts} alert(s))` : ''),
             );
+            // Re-publish fired alerts so the api can fan them out to WebSocket clients.
+            // The device is known here (the telemetry topic parsed), so reuse its identity.
+            if (result.alertEvents.length > 0) {
+              const parts = parseTelemetryTopic(topic);
+              if (parts) {
+                client.publish(
+                  buildAlertTopic(parts.tenantSlug, parts.externalId),
+                  JSON.stringify({ time: new Date().toISOString(), alerts: result.alertEvents }),
+                );
+              }
+            }
             break;
           case 'rejected':
             console.warn(`ingest: rejected on ${topic}: ${result.reason}`, result.errors ?? '');

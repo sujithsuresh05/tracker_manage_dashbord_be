@@ -14,7 +14,10 @@ of truth; `docs/api-contract.md` is the FE↔BE contract).
 - **Day 3 — telemetry pipeline.** MQTT `ingest` consumer and a fake-device `simulator`
   (`src/ingest`, `src/simulator`) — see below.
 - **Day 4 — REST API + auth.** Fastify gateway (`src/api`) with JWT login, role-based access
-  control, and tenant-scoped read endpoints — see below. WebSocket live push is a later milestone.
+  control, and tenant-scoped read endpoints — see below.
+- **Day 5 — live WebSocket push.** `GET /ws` streams a tenant's telemetry and alert events in
+  real time; the api subscribes to MQTT (ingest re-publishes fired alerts) and fans out to
+  connected clients through a tenant-keyed hub — see below.
 
 ## Prerequisites
 
@@ -89,8 +92,26 @@ curl -s localhost:4000/devices -H "authorization: Bearer <token>"
 | `GET /templates` | Templates visible to the tenant (global + own) |
 | `GET /alerts?limit=` | Recent alerts for the tenant |
 
-The app is built dependency-injected (`buildApp({ store, jwtSecret })`), so routes are tested
+The app is built dependency-injected (`buildApp({ store, jwtSecret, hub })`), so routes are tested
 end to end with `app.inject()` against an in-memory store — no broker or database needed.
+
+## Live updates (Day 5)
+
+`GET /ws?token=<jwt>` upgrades to a WebSocket scoped to the token's tenant (the token rides in
+the query string because browsers can't set `Authorization` on a WebSocket). The client then
+receives that tenant's events as JSON:
+
+```jsonc
+{ "type": "connected", "tenantId": "..." }
+{ "type": "telemetry", "device": "TG08N-6581", "time": "...", "metrics": { "speed": 72 } }
+{ "type": "alert", "device": "TG08N-6581", "time": "...", "alert": { "ruleKey": "overspeed", ... } }
+```
+
+The api never re-reads the database for this: it subscribes to MQTT (`telemetry/+/+` and
+`alerts/+/+`), and `ingest` re-publishes fired alerts to `alerts/{tenantSlug}/{externalId}`.
+A tenant-keyed `LiveHub` fans each message out only to that tenant's sockets — the same
+isolation the REST layer enforces, applied to the push side. Run ingest + simulator (see above)
+alongside `npm run dev:api` to watch events stream live.
 
 ## Data model
 
